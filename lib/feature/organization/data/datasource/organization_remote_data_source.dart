@@ -11,10 +11,13 @@ class OrganizationRemoteDataSource {
 
   Future<Either<app_failures.Failure, OrganizationListResponse>> getOrganizations() async {
     try {
+      print('Fetching organizations...');
       final response = await _apiService.getOrganizations();
+      print('Organizations fetched successfully: ${response.organizations.length} orgs');
       return Right(response);
     } on DioException catch (e) {
       print('GetOrganizations DioException: ${e.message}');
+      print('Response data: ${e.response?.data}');
       
       final errorMsg = e.response?.data is Map
           ? (e.response!.data['error'] ?? e.message ?? 'Failed to fetch organizations')

@@ -1,8 +1,10 @@
+import 'package:exmglobal/core/constants/app_constants.dart';
+import 'package:exmglobal/feature/auth/presentation/providers/auth_providers.dart';
 import 'package:exmglobal/feature/organization/domain/entities/organization_entity.dart';
 import 'package:exmglobal/feature/organization/presentation/provider/organization_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:go_router/go_router.dart';
 
 class OrganizationSwitcher extends ConsumerStatefulWidget {
   const OrganizationSwitcher({super.key});
@@ -21,6 +23,9 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
     
     // 👈 2. WATCH the NotifierProvider state for loading/error feedback on switching
     final switchState = ref.watch(organizationControllerProvider);
+    
+    // 👈 3. WATCH current user for avatar
+    final currentUserAsync = ref.watch(currentUserProvider);
 
     return orgListAsync.when(
       // --- LOADING STATE ---
@@ -37,15 +42,25 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
       ),
       // --- DATA STATE (SUCCESS) ---
       data: (data) {
-        // Find the active organization entity
-        final OrganizationEntity activeOrg = data.organizations.firstWhere(
-          (org) => org.id == data.activeOrganizationId,
-          orElse: () => data.organizations.first,
+        // Find the active organization entity by matching activeOrganizationId
+        final OrganizationEntity? activeOrg = data.organizations.cast<OrganizationEntity?>().firstWhere(
+          (org) => org?.id == data.activeOrganizationId,
+          orElse: () => null,
         );
+
+        print("the active ${activeOrg}");
+        
+        // Fallback to first org if no match
+        final displayOrg = activeOrg ?? data.organizations.first;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.end, // Align to bottom
           children: [
+            // --- DROPDOWN LIST (EXPANDABLE) - Positioned above header, opens upward ---
+            if (_isExpanded)
+              _buildOrganizationList(data, data.activeOrganizationId),
+
             // --- HEADER (ALWAYS VISIBLE) ---
             InkWell(
               // Disable tap if a switch is already in progress
@@ -54,16 +69,7 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
                   _isExpanded = !_isExpanded;
                 });
               },
-              child: _buildOrganizationHeader(activeOrg, switchState.isLoading, _isExpanded),
-            ),
-
-            // --- DROPDOWN LIST (EXPANDABLE) ---
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeInOut,
-              child: _isExpanded
-                  ? _buildOrganizationList(data, activeOrg)
-                  : const SizedBox.shrink(),
+              child: _buildOrganizationHeader(displayOrg, currentUserAsync, switchState.isLoading, _isExpanded),
             ),
           ],
         );
@@ -72,8 +78,7 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
   }
 
   // Helper to build the main active organization display
-  Widget _buildOrganizationHeader(OrganizationEntity activeOrg, bool isLoading, bool isExpanded) {
-    // [Implementation details for the header UI... same as before]
+  Widget _buildOrganizationHeader(OrganizationEntity activeOrg, AsyncValue currentUserAsync, bool isLoading, bool isExpanded) {
     return Container(
         padding: const EdgeInsets.all(8.0),
         decoration: BoxDecoration(
@@ -82,11 +87,28 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
         ),
         child: Row(
           children: [
-            // Logo / Avatar
-            Container(
-              height: 40,
-              width: 40,
-              // ... avatar logic using activeOrg.logoUrl ...
+            // User Avatar (from current user, not org)
+            currentUserAsync.when(
+              data: (user) => Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  border: Border.all(width: 1.0, color: Colors.black.withOpacity(.5)),
+                  borderRadius: BorderRadius.circular(10),
+                  color: Colors.grey.shade200,
+                  image: (activeOrg.logoUrl?.isNotEmpty ?? false)
+                      ? DecorationImage(
+                          image: NetworkImage(AppConstants.getCdnUrl(activeOrg.logoUrl)),
+                          fit: BoxFit.cover,
+                        )
+                      : null,
+                ),
+                child: (activeOrg.logoUrl?.isEmpty ?? true)
+                    ? Center(child: Text(activeOrg.name.substring(0, 1).toUpperCase()))
+                    : null,
+              ),
+              loading: () => Container(width: 40, height: 40, decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: Colors.grey.shade200), child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
+              error: (_, __) => Container(width: 40, height: 40, decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: Colors.grey.shade200), child: const Icon(Icons.person)),
             ),
             const SizedBox(width: 12),
             // Org Name
@@ -94,8 +116,8 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(activeOrg.name, style: GoogleFonts.delius(fontSize: 16, fontWeight: FontWeight.w600)),
-                  Text("Active Organization", style: GoogleFonts.delius(fontSize: 10, color: Colors.black54)),
+                  Text(activeOrg.name, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis,),
+                  Text("Active Organization", style: TextStyle(fontSize: 10, color: Colors.black54)),
                 ],
               ),
             ),
@@ -104,7 +126,7 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
               const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             else
               Icon(
-                isExpanded ? Icons.keyboard_arrow_up : Icons.chevron_left_outlined,
+                isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up,
                 color: Colors.black45,
                 size: 20,
               ),
@@ -115,43 +137,103 @@ class _OrganizationSwitcherState extends ConsumerState<OrganizationSwitcher> {
 
 
   // Helper to build the selectable list of organizations
-  Widget _buildOrganizationList(OrganizationListEntity data, OrganizationEntity activeOrg) {
+  Widget _buildOrganizationList(OrganizationListEntity data, String? activeOrganizationId) {
     return Container(
-      // ... dropdown container decoration ...
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
       child: Column(
-        children: data.organizations.map((org) {
-          final isActive = org.id == activeOrg.id;
-          return InkWell(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Organizations list
+          ...data.organizations.map((org) {
+            final isActive = org.id == activeOrganizationId;
+            return InkWell(
+              onTap: () {
+                if (!isActive) {
+                  setState(() => _isExpanded = false);
+                  
+                  // 👈 3. READ the Notifier instance and CALL the method
+                  ref.read(organizationControllerProvider.notifier)
+                     .switchOrganization(org.id);
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(
+                  children: [
+                    // Org Logo
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        color: Colors.grey.shade200,
+                        image: org.logoUrl != null && org.logoUrl!.isNotEmpty
+                            ? DecorationImage(
+                                image: NetworkImage(AppConstants.getCdnUrl(org.logoUrl)),
+                                fit: BoxFit.cover,
+                              )
+                            : null,
+                      ),
+                      child: org.logoUrl == null || org.logoUrl!.isEmpty
+                          ? Center(child: Text(org.name.substring(0, 1).toUpperCase(), style: const TextStyle(fontSize: 12)))
+                          : null,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        org.name,
+                        style: TextStyle(
+                          color: isActive ? Colors.black : Colors.black54,
+                          fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                    if (isActive)
+                      const Icon(Icons.check, size: 16, color: Colors.green),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+          // Divider
+          const Divider(height: 1),
+          // Logout button
+          InkWell(
             onTap: () {
-              if (!isActive) {
-                setState(() => _isExpanded = false);
-                
-                // 👈 3. READ the Notifier instance and CALL the method
-                ref.read(organizationControllerProvider.notifier)
-                   .switchOrganization(org.id);
-              }
+              setState(() => _isExpanded = false);
+              // Clear user state and navigate to login
+              ref.read(currentUserProvider.notifier).clearUser();
+              context.go('/login');
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               child: Row(
                 children: [
-                  // ... logo/name display for the item ...
-                  Expanded(
-                    child: Text(
-                      org.name,
-                      style: GoogleFonts.delius(
-                        color: isActive ? Colors.black : Colors.black54,
-                        fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-                      ),
+                  const Icon(Icons.logout, size: 20, color: Colors.red),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Logout',
+                    style: TextStyle(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                  if (isActive)
-                    const Icon(Icons.check, size: 16, color: Colors.green),
                 ],
               ),
             ),
-          );
-        }).toList(),
+          ),
+        ],
       ),
     );
   }

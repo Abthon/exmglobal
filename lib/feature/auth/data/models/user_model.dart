@@ -26,5 +26,6 @@ abstract class UserModel with _$UserModel {
         email: email,
         name: name,
         role: role,
+        image: image,
       );
 }

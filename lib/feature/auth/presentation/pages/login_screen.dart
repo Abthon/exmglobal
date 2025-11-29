@@ -1,9 +1,11 @@
+import 'package:exmglobal/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_better_auth/flutter_better_auth.dart' hide Failure;
 import '../providers/auth_providers.dart';
 import '../../../../core/error/failures.dart';
+import '../../../../core/network/dio_provider.dart';
 import '../../domain/entities/user_entity.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -75,16 +77,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: IntrinsicHeight(
                   child: Column(
                     children: [
-                      // Logo Section
-                      SizedBox(
-                        height: 250,
-                        child: Center(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              // Add your logo here
-                            ],
-                          ),
+                      Center(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Image.asset(
+                              'assets/images/logo.png',
+                              width: 200,
+                              height: 200,
+                              //errorBuilder: (context, error, stackTrace) {
+                              //    return Icon(Icons.health_and_safety, size: 100, color: Color(0xFF2263F6));
+                              //},
+                            ),
+                          ],
                         ),
                       ),
 
@@ -237,23 +242,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                               ],
 
-                              // Forgot Password
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () {
-                                    // Handle forgot password
-                                  },
-                                  child: const Text(
-                                    'Forgot Password?',
-                                    style: TextStyle(
-                                      color: Color(0xFF7B7B7B),
-                                      fontSize: 14,
-                                      decoration: TextDecoration.underline,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                              const SizedBox(height: 30.0,),
 
                               // Login Button
                               Container(
@@ -263,7 +252,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   onPressed: isLoading ? null : () async {
                                     final email = _emailController.text.trim();
                                     final password = _passwordController.text;
-
+                                    print("Email: ${email}, and ${password}");
                                     _validateEmail(email);
                                     _validatePassword(password);
 
@@ -280,6 +269,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                         password: password,
                                       );
                                       
+                                      print("The result ${result}");
                                       if (result.error != null) {
                                         final failure = Failure.authentication(
                                           message: result.error!.message ?? 'Authentication failed'
@@ -302,8 +292,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                           id: user.id,
                                           email: user.email,
                                           name: user.name,
+                                          image: user.image,
                                         );
                                         ref.read(currentUserProvider.notifier).setUser(userEntity);
+                                        
+                                        // Sync cookies from Better Auth to Dio
+                                        // This ensures subsequent Dio requests will have the session cookie
+                                        try {
+                                          final cookieSyncService = ref.read(cookieSyncServiceProvider);
+                                          await cookieSyncService.syncSessionCookies(client);
+                                          print('Cookies synced successfully');
+                                        } catch (e) {
+                                          print('Cookie sync warning: $e');
+                                          // Continue anyway - the login was successful
+                                        }
+                                        
                                         context.go('/home');
                                       } else {
                                         final failure = Failure.authentication(message: 'No user data received');
@@ -326,7 +329,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     }
                                   },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF2B2D5A),
+                                    backgroundColor: AppColors.primary,
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(15),
                                     ),
@@ -372,7 +375,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     child: const Text(
                                       'Sign Up',
                                       style: TextStyle(
-                                        color: Color(0xFF2B2D5A),
+                                        color: Color(0xFF7B7B7B),
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                         decoration: TextDecoration.underline,

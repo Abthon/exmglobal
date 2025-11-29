@@ -9,7 +9,7 @@ import '../model/organization_model.dart';
 extension OrganizationModelMapper on Organization {
   OrganizationEntity toEntity() {
     return OrganizationEntity(
-      id: name,
+      id: this.id,
       name: name,
       logoUrl: logo,
     );

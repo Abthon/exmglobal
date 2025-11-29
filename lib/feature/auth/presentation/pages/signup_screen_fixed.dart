@@ -313,6 +313,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen> {
                                 id: user.id,
                                 email: user.email,
                                 name: user.name,
+                                image: user.image,
                               );
                               ref.read(currentUserProvider.notifier).setUser(userEntity);
                               
